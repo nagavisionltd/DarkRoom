@@ -1,0 +1,8 @@
+{
+  "name": "DarkRoom by NagaVision",
+  "description": "Professional-grade photo editing with batch processing and AI-powered color correction.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
