@@ -129,6 +129,7 @@ export default function App() {
   const [isHovering, setIsHovering] = useState(false);
   const [showOriginal, setShowOriginal] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>('adjust');
+  const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
   const [crop, setCrop] = useState<Crop>();
   const [exportProgress, setExportProgress] = useState<{current: number, total: number} | null>(null);
   
@@ -1063,8 +1064,8 @@ export default function App() {
           </aside>
         </div>
 
-        {/* Right Sidebar: Adjustments (Desktop) or Bottom Bar (Mobile) */}
-        <aside className="w-full lg:w-80 h-64 lg:h-full border-t lg:border-t-0 lg:border-l border-[#222] flex flex-col bg-[#0a0a0a] z-40 shrink-0">
+        {/* Right Sidebar: Adjustments (Desktop) */}
+        <aside className="hidden lg:flex w-full lg:w-80 h-64 lg:h-full border-t lg:border-t-0 lg:border-l border-[#222] flex-col bg-[#0a0a0a] z-40 shrink-0">
         <div className="h-10 lg:h-12 flex border-b border-[#222] sticky top-0 bg-[#0a0a0a] z-50">
           <button 
             onClick={() => setActiveTab('adjust')}
@@ -1319,6 +1320,124 @@ export default function App() {
       </div>
       </aside>
     </div>
+
+    {/* Mobile Action Bar */}
+    <div className="lg:hidden fixed inset-x-4 bottom-4 z-50 flex items-center gap-3">
+      <button
+        onClick={() => setMobilePanelOpen(true)}
+        className="flex-1 rounded-2xl bg-red-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-red-500/25"
+      >
+        Edit
+      </button>
+      <button
+        onClick={() => setMobilePanelOpen(true)}
+        className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#111] text-white/80 hover:text-white transition"
+      >
+        <Sliders className="w-5 h-5" />
+      </button>
+    </div>
+
+    <AnimatePresence>
+      {mobilePanelOpen && (
+        <motion.div
+          key="mobile-panel"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          className="fixed inset-0 z-50 lg:hidden"
+        >
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setMobilePanelOpen(false)} />
+          <motion.div
+            initial={{ y: '100%' }}
+            animate={{ y: 0 }}
+            exit={{ y: '100%' }}
+            transition={{ type: 'spring', damping: 24, stiffness: 260 }}
+            className="absolute inset-x-0 bottom-0 max-h-[85%] rounded-t-3xl bg-[#0b0b0b] border-t border-[#222] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 pt-4 pb-3">
+              <div>
+                <p className="text-[10px] uppercase tracking-[0.35em] text-gray-500">Mobile edit</p>
+                <h2 className="text-sm font-bold text-white">Quick controls</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobilePanelOpen(false)}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-2xl bg-[#111] text-gray-300 hover:text-white transition"
+              >
+                <span className="text-xl">×</span>
+              </button>
+            </div>
+
+            <div className="flex gap-2 px-5 mb-4">
+              <button
+                onClick={() => setActiveTab('adjust')}
+                className={`flex-1 rounded-2xl py-3 text-[10px] uppercase tracking-[0.25em] font-bold transition ${activeTab === 'adjust' ? 'bg-red-600 text-white' : 'bg-[#111] text-gray-400 hover:text-white'}`}
+              >
+                Edit
+              </button>
+              <button
+                onClick={() => setActiveTab('transform')}
+                className={`flex-1 rounded-2xl py-3 text-[10px] uppercase tracking-[0.25em] font-bold transition ${activeTab === 'transform' ? 'bg-red-600 text-white' : 'bg-[#111] text-gray-400 hover:text-white'}`}
+              >
+                Transform
+              </button>
+            </div>
+
+            <div className="overflow-y-auto space-y-4 px-5 pb-6" style={{ maxHeight: 'calc(85vh - 160px)' }}>
+              {currentSession ? (
+                activeTab === 'adjust' ? (
+                  <>
+                    <div className="space-y-4">
+                      <Slider id="exposure-mobile" label="Exposure" value={currentSession.adjustments.exposure} min={0} max={200} defaultValue={100}
+                        onChange={(v) => updateCurrentAdjustment('exposure', v)} onReset={() => updateCurrentAdjustment('exposure', 100)} unit="%" />
+                      <Slider id="contrast-mobile" label="Contrast" value={currentSession.adjustments.contrast} min={0} max={200} defaultValue={100}
+                        onChange={(v) => updateCurrentAdjustment('contrast', v)} onReset={() => updateCurrentAdjustment('contrast', 100)} unit="%" />
+                      <Slider id="temp-mobile" label="Temp" value={currentSession.adjustments.temperature} min={-100} max={100} defaultValue={0}
+                        onChange={(v) => updateCurrentAdjustment('temperature', v)} onReset={() => updateCurrentAdjustment('temperature', 0)} />
+                      <Slider id="tint-mobile" label="Tint" value={currentSession.adjustments.tint} min={-100} max={100} defaultValue={0}
+                        onChange={(v) => updateCurrentAdjustment('tint', v)} onReset={() => updateCurrentAdjustment('tint', 0)} />
+                      <Slider id="sat-mobile" label="Saturation" value={currentSession.adjustments.saturation} min={0} max={200} defaultValue={100}
+                        onChange={(v) => updateCurrentAdjustment('saturation', v)} onReset={() => updateCurrentAdjustment('saturation', 100)} unit="%" />
+                    </div>
+                    <div className="flex gap-3 pt-3">
+                      <button onClick={handleResetAll} className="flex-1 rounded-2xl bg-[#111] py-3 text-[10px] uppercase tracking-[0.25em] font-semibold text-gray-300 hover:text-white">Reset</button>
+                      <button onClick={() => setMobilePanelOpen(false)} className="flex-1 rounded-2xl bg-red-600 py-3 text-[10px] uppercase tracking-[0.25em] font-semibold text-white">Done</button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="space-y-4">
+                      <Slider id="rotation-mobile" label="Rotation" value={currentSession.adjustments.rotation} min={-180} max={180} defaultValue={0} unit="°"
+                        onChange={(v) => updateCurrentAdjustment('rotation', v)} onReset={() => updateCurrentAdjustment('rotation', 0)} />
+                      <div className="grid grid-cols-2 gap-2">
+                        {[{ label: 'Original', value: undefined }, { label: 'Square', value: 1 }, { label: '4:5', value: 4/5 }, { label: '16:9', value: 16/9 }].map((ratio) => (
+                          <button
+                            key={ratio.label}
+                            onClick={() => handleAspectChange(ratio.value)}
+                            className={`rounded-2xl px-3 py-3 text-[10px] uppercase tracking-[0.25em] font-semibold transition ${currentSession.aspect === ratio.value ? 'bg-red-600 text-white' : 'bg-[#111] text-gray-300 hover:text-white'}`}
+                          >
+                            {ratio.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex gap-3 pt-3">
+                      <button onClick={handleResetAll} className="flex-1 rounded-2xl bg-[#111] py-3 text-[10px] uppercase tracking-[0.25em] font-semibold text-gray-300 hover:text-white">Reset</button>
+                      <button onClick={() => setMobilePanelOpen(false)} className="flex-1 rounded-2xl bg-red-600 py-3 text-[10px] uppercase tracking-[0.25em] font-semibold text-white">Done</button>
+                    </div>
+                  </>
+                )
+              ) : (
+                <div className="rounded-3xl border border-white/5 bg-[#111] p-5 text-center text-sm text-gray-400">
+                  Upload a photo to begin editing.
+                </div>
+              )}
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
 
     {/* Footer */}
       <footer className="h-10 shrink-0 flex items-center justify-between px-10 border-t border-[#222]/30 bg-[#0a0a0a] z-50">
