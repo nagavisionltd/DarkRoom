@@ -130,7 +130,6 @@ export default function App() {
   const [showOriginal, setShowOriginal] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>('adjust');
   const [crop, setCrop] = useState<Crop>();
-  const [isAiLoading, setIsAiLoading] = useState(false);
   const [exportProgress, setExportProgress] = useState<{current: number, total: number} | null>(null);
   
   // Zoom & Pan State
@@ -310,75 +309,8 @@ export default function App() {
     })));
   };
 
-  const aiAutoEdit = async () => {
-    const sessionToEdit = sessions[currentIndex];
-    if (!sessionToEdit) return;
-    const sessionIndex = currentIndex;
-
-    setIsAiLoading(true);
-    try {
-      const response = await fetch("/api/ai/auto-edit", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ imageData: sessionToEdit.data }),
-      });
-      
-      const data = await response.json();
-      if (data.error) throw new Error(data.error);
-      
-      const { cropToSquare, ...adj } = data;
-
-      setSessions(prev => {
-        const next = [...prev];
-        if (next[sessionIndex]) {
-          next[sessionIndex] = {
-            ...next[sessionIndex],
-            adjustments: { ...next[sessionIndex].adjustments, ...adj },
-            aspect: cropToSquare ? 1 : next[sessionIndex].aspect
-          };
-        }
-        return next;
-      });
-
-      if (cropToSquare && imgRef.current && currentIndex === sessionIndex) {
-        const { naturalWidth, naturalHeight } = imgRef.current;
-        const size = Math.min(naturalWidth, naturalHeight);
-        const x = (naturalWidth - size) / 2;
-        const y = (naturalHeight - size) / 2;
-        
-        const pixelCrop: PixelCrop = {
-          unit: 'px',
-          width: size,
-          height: size,
-          x,
-          y
-        };
-
-        setSessions(prev => {
-          const next = [...prev];
-          if (next[sessionIndex]) {
-            next[sessionIndex] = {
-              ...next[sessionIndex],
-              completedCrop: pixelCrop
-            };
-          }
-          return next;
-        });
-
-        // Also update UI crop
-        const { width, height } = imgRef.current;
-        setCrop(centerCrop(
-          makeAspectCrop({ unit: '%', width: 90 }, 1, width, height),
-          width,
-          height
-        ));
-      }
-    } catch (err) {
-      console.error("AI Auto Edit Error:", err);
-      alert("AI processing failed. " + (err instanceof Error ? err.message : "Please try again."));
-    } finally {
-      setIsAiLoading(false);
-    }
+  const aiAutoEdit = () => {
+    alert("Coming Soon");
   };
 
   const onImageLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
@@ -464,11 +396,29 @@ export default function App() {
     const data = imageData.data;
     const adj = adjustments;
 
+    // Check if HSL processing is needed
+    const hasHslAdjustments = [
+      adj.hueRed, adj.satRed, adj.lumRed,
+      adj.hueOrange, adj.satOrange, adj.lumOrange,
+      adj.hueYellow, adj.satYellow, adj.lumYellow,
+      adj.hueGreen, adj.satGreen, adj.lumGreen,
+      adj.hueAqua, adj.satAqua, adj.lumAqua,
+      adj.hueBlue, adj.satBlue, adj.lumBlue,
+      adj.huePurple, adj.satPurple, adj.lumPurple,
+      adj.hueMagenta, adj.satMagenta, adj.lumMagenta
+    ].some(v => v !== 0);
+
     // Pre-calculate global factors
-    const exp = Math.pow(2, (adj.exposure - 100) / 50); // Increased sensitivity
+    const exp = Math.pow(2, (adj.exposure - 100) / 50);
     const con = (adj.contrast / 100);
     const satGlobal = (adj.saturation / 100);
     const vib = adj.vibrance / 100;
+
+    const hueRanges = [
+      { h: 0,   id: 'Red' }, { h: 30,  id: 'Orange' }, { h: 60,  id: 'Yellow' },
+      { h: 120, id: 'Green' }, { h: 180, id: 'Aqua' }, { h: 240, id: 'Blue' },
+      { h: 275, id: 'Purple' }, { h: 310, id: 'Magenta' }
+    ];
     
     for (let i = 0; i < data.length; i += 4) {
       let r = data[i], g = data[i+1], b = data[i+2];
@@ -498,41 +448,37 @@ export default function App() {
       g = ((g / 255 - 0.5) * con + 0.5) * 255;
       b = ((b / 255 - 0.5) * con + 0.5) * 255;
 
-      // 5. HSL Selective Processing
-      const clampedR = Math.max(0, Math.min(255, r));
-      const clampedG = Math.max(0, Math.min(255, g));
-      const clampedB = Math.max(0, Math.min(255, b));
-      let [h, s, l] = rgbToHsl(clampedR, clampedG, clampedB);
-      
-      const hueRanges = [
-        { h: 0,   id: 'Red' }, { h: 30,  id: 'Orange' }, { h: 60,  id: 'Yellow' },
-        { h: 120, id: 'Green' }, { h: 180, id: 'Aqua' }, { h: 240, id: 'Blue' },
-        { h: 275, id: 'Purple' }, { h: 310, id: 'Magenta' }
-      ];
-
-      let targetH = h, targetS = s, targetL = l;
-      hueRanges.forEach(range => {
-        const diff = Math.min(Math.abs(h - range.h), 360 - Math.abs(h - range.h));
-        const weight = Math.max(0, 1 - (diff / 55)); // slightly tighter for better isolation
-        if (weight > 0) {
-          // Extra strong shifts for blue/purple/magenta
-          const strength = (range.id === 'Blue' || range.id === 'Purple' || range.id === 'Magenta' || range.id === 'Aqua') ? 1.2 : 1.0;
-          
-          targetH += (adj[`hue${range.id}` as keyof Adjustments] as number) * weight * strength;
-          
-          const sShift = (adj[`sat${range.id}` as keyof Adjustments] as number) / 100;
-          if (sShift > 0) targetS += (170 - s) * sShift * weight * strength; 
-          else targetS += s * sShift * weight;
-          
-          targetL += (adj[`lum${range.id}` as keyof Adjustments] as number) * weight * strength * 0.9; 
+      // 5. HSL Selective Processing (only if needed)
+      if (hasHslAdjustments) {
+        const clampedR = Math.max(0, Math.min(255, r));
+        const clampedG = Math.max(0, Math.min(255, g));
+        const clampedB = Math.max(0, Math.min(255, b));
+        let [h, s, l] = rgbToHsl(clampedR, clampedG, clampedB);
+        
+        let targetH = h, targetS = s, targetL = l;
+        for (let j = 0; j < hueRanges.length; j++) {
+          const range = hueRanges[j];
+          const diff = Math.min(Math.abs(h - range.h), 360 - Math.abs(h - range.h));
+          const weight = Math.max(0, 1 - (diff / 55));
+          if (weight > 0) {
+            const strength = (range.id === 'Blue' || range.id === 'Purple' || range.id === 'Magenta' || range.id === 'Aqua') ? 1.2 : 1.0;
+            
+            targetH += (adj[`hue${range.id}` as keyof Adjustments] as number) * weight * strength;
+            
+            const sShift = (adj[`sat${range.id}` as keyof Adjustments] as number) / 100;
+            if (sShift > 0) targetS += (170 - s) * sShift * weight * strength; 
+            else targetS += s * sShift * weight;
+            
+            targetL += (adj[`lum${range.id}` as keyof Adjustments] as number) * weight * strength * 0.9; 
+          }
         }
-      });
 
-      h = (targetH % 360 + 360) % 360;
-      s = Math.max(0, Math.min(100, targetS));
-      l = Math.max(0, Math.min(100, targetL));
+        h = (targetH % 360 + 360) % 360;
+        s = Math.max(0, Math.min(100, targetS));
+        l = Math.max(0, Math.min(100, targetL));
 
-      [r, g, b] = hslToRgb(h, s, l);
+        [r, g, b] = hslToRgb(h, s, l);
+      }
 
       // 6. Global Color Intensity (Saturation + Vibrance)
       const finalGray = 0.299 * r + 0.587 * g + 0.114 * b;
@@ -545,55 +491,46 @@ export default function App() {
       g = finalGray + (g - finalGray) * satGlobal * vibranceFactor;
       b = finalGray + (b - finalGray) * satGlobal * vibranceFactor;
 
-      data[i] = Math.max(0, Math.min(255, r));
-      data[i+1] = Math.max(0, Math.min(255, g));
-      data[i+2] = Math.max(0, Math.min(255, b));
+      data[i] = r < 0 ? 0 : r > 255 ? 255 : r | 0;
+      data[i+1] = g < 0 ? 0 : g > 255 ? 255 : g | 0;
+      data[i+2] = b < 0 ? 0 : b > 255 ? 255 : b | 0;
     }
     
     ctx.putImageData(imageData, 0, 0);
 
-    // Apply Sharpening (Simple 3x3 convolution)
+    // Apply Sharpening with optimized algorithm
     if (adj.sharpening > 0) {
-      const amount = adj.sharpening / 100;
-      const weights = [
-        0, -amount, 0,
-        -amount, 1 + (4 * amount), -amount,
-        0, -amount, 0
-      ];
-      
-      const side = Math.round(Math.sqrt(weights.length));
-      const halfSide = Math.floor(side / 2);
+      const amount = Math.min(adj.sharpening / 200, 0.5); // Cap sharpening for better performance
       const src = data;
       const sw = targetCanvas.width;
       const sh = targetCanvas.height;
       const output = ctx.createImageData(sw, sh);
       const dst = output.data;
-
-      for (let y = 0; y < sh; y++) {
-        for (let x = 0; x < sw; x++) {
-          const sy = y;
-          const sx = x;
-          const dstOff = (y * sw + x) * 4;
-          let r = 0, g = 0, b = 0;
+      
+      // Use unsharp mask instead of convolution for better performance
+      for (let i = 0; i < data.length; i++) {
+        dst[i] = src[i];
+      }
+      
+      for (let y = 1; y < sh - 1; y++) {
+        for (let x = 1; x < sw - 1; x++) {
+          const idx = (y * sw + x) * 4;
+          const centerIdx = idx;
           
-          for (let cy = 0; cy < side; cy++) {
-            for (let cx = 0; cx < side; cx++) {
-              const scy = Math.min(sh - 1, Math.max(0, sy + cy - halfSide));
-              const scx = Math.min(sw - 1, Math.max(0, sx + cx - halfSide));
-              const srcOff = (scy * sw + scx) * 4;
-              const wt = weights[cy * side + cx];
-              r += src[srcOff] * wt;
-              g += src[srcOff + 1] * wt;
-              b += src[srcOff + 2] * wt;
-            }
+          for (let c = 0; c < 3; c++) {
+            const center = src[centerIdx + c];
+            const neighbors = src[(y - 1) * sw * 4 + x * 4 + c] +
+                            src[(y + 1) * sw * 4 + x * 4 + c] +
+                            src[y * sw * 4 + (x - 1) * 4 + c] +
+                            src[y * sw * 4 + (x + 1) * 4 + c];
+            const blur = neighbors / 4;
+            const sharpened = center + (center - blur) * amount;
+            dst[idx + c] = sharpened < 0 ? 0 : sharpened > 255 ? 255 : sharpened | 0;
           }
-          
-          dst[dstOff] = Math.max(0, Math.min(255, r));
-          dst[dstOff + 1] = Math.max(0, Math.min(255, g));
-          dst[dstOff + 2] = Math.max(0, Math.min(255, b));
-          dst[dstOff + 3] = src[dstOff + 3];
+          dst[idx + 3] = src[idx + 3];
         }
       }
+      
       ctx.putImageData(output, 0, 0);
     }
     
@@ -612,6 +549,7 @@ export default function App() {
   };
 
   const previewCanvasRef = useRef<HTMLCanvasElement>(null);
+  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
     if (!currentSession || !imgRef.current) return;
@@ -628,12 +566,25 @@ export default function App() {
       return;
     }
 
-    const timer = requestAnimationFrame(() => {
-      if (previewCanvasRef.current && imgRef.current && imgRef.current.complete) {
-        processImageData(imgRef.current, currentSession.adjustments, previewCanvasRef.current);
+    // Debounce the rendering to improve performance
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+    }
+
+    debounceTimerRef.current = setTimeout(() => {
+      const timer = requestAnimationFrame(() => {
+        if (previewCanvasRef.current && imgRef.current && imgRef.current.complete) {
+          processImageData(imgRef.current, currentSession.adjustments, previewCanvasRef.current);
+        }
+      });
+      debounceTimerRef.current = null;
+    }, 100);
+
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
       }
-    });
-    return () => cancelAnimationFrame(timer);
+    };
   }, [currentSession?.adjustments, currentSession?.data, showOriginal, activeTab]);
 
   const handleDownloadAll = async () => {
@@ -923,14 +874,11 @@ export default function App() {
           )}
           <button 
             onClick={aiAutoEdit}
-            disabled={isAiLoading || !currentSession}
-            className={`flex items-center gap-2 px-2 sm:px-3 lg:px-5 py-2 lg:py-2.5 rounded-lg text-[9px] lg:text-[10px] uppercase tracking-widest font-bold transition-all border shrink-0 ${
-              isAiLoading 
-                ? 'bg-[#1a1a1a] text-gray-500 border-[#222]' 
-                : 'bg-white text-black hover:bg-black hover:text-white border-white hover:border-white'
-            }`}
+            disabled
+            className="flex items-center gap-2 px-2 sm:px-3 lg:px-5 py-2 lg:py-2.5 rounded-lg text-[9px] lg:text-[10px] uppercase tracking-widest font-bold transition-all border shrink-0 bg-[#1a1a1a] text-gray-500 border-[#222] cursor-not-allowed"
+            title="Coming Soon"
           >
-            <Sun className="w-3 h-3" /> <span className="hidden sm:inline">Auto</span>
+            <Sun className="w-3 h-3" /> <span className="hidden sm:inline">Coming Soon</span>
           </button>
           <div className="hidden lg:block w-[1px] h-6 bg-[#222]" />
           <button 
@@ -1375,7 +1323,7 @@ export default function App() {
     {/* Footer */}
       <footer className="h-10 shrink-0 flex items-center justify-between px-10 border-t border-[#222]/30 bg-[#0a0a0a] z-50">
         <span className="text-[8px] text-gray-700 uppercase tracking-[0.3em] font-medium">© 2026 NAGAVISION LTD</span>
-        <span className="text-[9px] text-gray-500 uppercase tracking-[0.2em] font-light">In Partnership with <span className="font-semibold text-gray-400">Ellipsis Capital LTD</span></span>
+        <span className="text-[9px] text-gray-500 uppercase tracking-[0.2em] font-light">In Partnership with <a href="https://ellipsiscapital.co.uk/founders-launchpad" target="_blank" rel="noopener noreferrer" className="font-semibold text-gray-400 hover:text-red-500 transition-colors">Ellipsis Capital LTD</a></span>
         <span className="text-[8px] text-gray-700 uppercase tracking-[0.3em] font-medium">PRECISION COLOR GRADING</span>
       </footer>
 
